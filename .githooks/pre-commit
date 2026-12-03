@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Hook pre-commit: controlla con shellcheck e yamllint i file che stai per committare.
+# Si attiva con: git config core.hooksPath .githooks
+set -euo pipefail
+
+for cmd in shellcheck yamllint; do
+  if ! command -v "$cmd" > /dev/null; then
+    echo "pre-commit: manca $cmd, installalo e riprova" >&2
+    exit 1
+  fi
+done
+
+# I file aggiunti, copiati o modificati in questo commit (quelli cancellati non si controllano)
+mapfile -t files < <(git diff --cached --name-only --diff-filter=ACM)
+
+errori=0
+for f in "${files[@]}"; do
+  case "$f" in
+    chart/templates/*)
+      ;;  # template Helm: non sono YAML valido finché Helm non li compila
+    *.yml | *.yaml)
+      yamllint "$f" || errori=1
+      ;;
+    *.sh)
+      shellcheck "$f" || errori=1
+      ;;
+    *)
+      # file senza estensione: lo controllo se la prima riga dice che è uno script Bash
+      if [[ "$(head -n 1 "$f")" == '#!'*bash* ]]; then
+        shellcheck "$f" || errori=1
+      fi
+      ;;
+  esac
+done
+
+if (( errori )); then
+  echo "pre-commit: correggi gli errori qui sopra e rifai il commit" >&2
+  exit 1
+fi
